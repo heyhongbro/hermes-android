@@ -9,12 +9,15 @@ import { useRest } from '@/lib/hooks'
 import { rest } from '@/lib/hermes'
 import { queryClient } from '@/lib/query'
 import { space, useTheme } from '@/theme'
-import type { Platform } from '@/components/messaging/types'
+import type { CatalogPlatform, Platform } from '@/components/messaging/types'
 
 export default function MessagingScreen() {
   const t = useT()
   const { c } = useTheme()
-  const q = useRest<{ platforms: Platform[]; gateway_start_command?: string }>(['messaging'], '/api/messaging/platforms')
+  const q = useRest<{ platforms: Platform[]; available?: CatalogPlatform[]; gateway_start_command?: string }>(
+    ['messaging'],
+    '/api/messaging/platforms',
+  )
   const status = useRest<{ gateway_running?: boolean; gateway_state?: string; gateway_exit_reason?: string | null }>(
     ['status'],
     '/api/status',
@@ -41,6 +44,28 @@ export default function MessagingScreen() {
   }
 
   const platforms = [...(q.data?.platforms ?? [])].sort((a, b) => Number(b.enabled) - Number(a.enabled) || a.name.localeCompare(b.name))
+  // Hermes 1.0.0 moved Feishu/Lark, Weixin, QQ Bot, DingTalk, WeCom and Yuanbao out of core into the
+  // plugin catalog: they arrive as `available` rows to install, not as cards with empty credentials.
+  const catalog = q.data?.available ?? []
+
+  const installPlatform = (row: CatalogPlatform) => async () => {
+    setBusy(row.name)
+    try {
+      const res = await rest().post<{ ok?: boolean; error?: string; install_command?: string }>(
+        `/api/messaging/catalog/${encodeURIComponent(row.name)}/install`,
+        {},
+        { timeoutMs: 180_000 },
+      )
+      if (res?.ok === false) throw new Error(res.error || res.install_command || t('Install failed'))
+      toast(t('{name} installed', { name: row.title }), 'success')
+      void queryClient.invalidateQueries({ queryKey: ['messaging'] })
+      void queryClient.invalidateQueries({ queryKey: ['status'] })
+    } catch (e) {
+      toastError(e)
+    } finally {
+      setBusy(null)
+    }
+  }
   return (
     <Screen refreshing={q.isRefetching} onRefresh={() => (q.refetch(), status.refetch())}>
       <Stack.Screen options={{ title: t('Messaging platforms') }} />
@@ -90,6 +115,21 @@ export default function MessagingScreen() {
             ))}
           </Section>
         ))}
+      {catalog.length ? (
+        <Section title={t('Add a platform')}>
+          {catalog.map((row, i) => (
+            <Row
+              key={row.name}
+              title={row.title}
+              subtitle={row.summary}
+              value={row.blocked ? row.blocked_reason : busy === row.name ? t('Installing…') : t('Install')}
+              disabled={!!row.blocked || busy === row.name}
+              onPress={row.blocked ? undefined : installPlatform(row)}
+              last={i === catalog.length - 1}
+            />
+          ))}
+        </Section>
+      ) : null}
     </Screen>
   )
 }

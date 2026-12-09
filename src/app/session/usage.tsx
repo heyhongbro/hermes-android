@@ -1,17 +1,21 @@
 import { Stack, useLocalSearchParams } from 'expo-router'
+import { useEffect, useState } from 'react'
 import { View } from 'react-native'
 
 import { Card, ErrorState, KeyValue, Loading, Screen, Section, Text } from '@/components/ui'
 import { useT } from '@/i18n'
 import { compact, money } from '@/lib/format'
 import { useRpc } from '@/lib/hooks'
+import type { PlanGauge } from '@/lib/gateway/contract.generated'
 import { useChat } from '@/store/chat'
+import { planGaugeFraction, promptCacheLive, promptCacheTimeLeft } from '@/lib/usageWindow'
 import { radius, space, useTheme } from '@/theme'
 
 export default function UsageScreen() {
   const t = useT()
   const { c } = useTheme()
   const { sid } = useLocalSearchParams<{ sid: string }>()
+  const [now, setNow] = useState(() => Date.now())
   const live = useChat((s) => s.sessions[sid]?.usage)
   const usage = useRpc(['session.usage', sid], 'session.usage', { session_id: sid })
   const ctx = useRpc(['session.context_breakdown', sid], 'session.context_breakdown', { session_id: sid })
@@ -19,6 +23,18 @@ export default function UsageScreen() {
   const u = { ...(live ?? {}), ...((usage.data as object) ?? {}) } as Record<string, number | string | null | undefined>
   const breakdown = ctx.data
   const total = breakdown?.context_max || 1
+
+  // Hermes 1.0.0 reports the prompt cache's deadline and the window plan's allowance on the same
+  // usage tick: `cache_warm_until` (epoch seconds, absent = unknown) and `plan_gauge`.
+  const warmUntil = typeof u.cache_warm_until === 'number' ? u.cache_warm_until : null
+  const cacheLive = promptCacheLive(warmUntil, now)
+  const gauge = (u.plan_gauge ?? null) as PlanGauge | null
+  // One re-render a minute while the cache is warm; it goes cold on the minute, never per second.
+  useEffect(() => {
+    if (!cacheLive) return
+    const id = setInterval(() => setNow(Date.now()), 20_000)
+    return () => clearInterval(id)
+  }, [cacheLive])
 
   return (
     <Screen refreshing={usage.isRefetching} onRefresh={() => (usage.refetch(), ctx.refetch(), bars.refetch())}>
@@ -75,6 +91,16 @@ export default function UsageScreen() {
           <KeyValue label={t('Reasoning')} value={compact(u.reasoning as number)} />
           <KeyValue label={t('Cache read / write')} value={`${compact(u.cache_read as number)} / ${compact(u.cache_write as number)}`} />
           <KeyValue label={t('Cache hit rate')} value={u.cache_hit_pct != null ? `${u.cache_hit_pct}%` : '—'} />
+          <KeyValue
+            label={t('Prompt cache')}
+            value={
+              warmUntil == null || cacheLive == null
+                ? '—'
+                : cacheLive
+                  ? t('{time} left', { time: promptCacheTimeLeft(warmUntil, now) })
+                  : t('Cold')
+            }
+          />
           <KeyValue label={t('API calls')} value={compact(u.calls as number)} />
           <KeyValue label={t('Compressions')} value={compact(u.compressions as number)} />
           <KeyValue label={t('Speed')} value={u.avg_tps != null ? `${u.avg_tps} tok/s` : '—'} />
@@ -82,6 +108,19 @@ export default function UsageScreen() {
           <KeyValue label={t('Cost')} value={u.cost_usd != null ? money(u.cost_usd as number) : String(u.cost_status ?? '—')} />
         </View>
       </Section>
+
+      {gauge ? (
+        <Section title={t('Plan allowance')}>
+          <View style={{ padding: space.lg, gap: space.sm }}>
+            <View style={{ height: 8, borderRadius: 4, backgroundColor: c.surfaceAlt, overflow: 'hidden' }}>
+              <View style={{ width: `${planGaugeFraction(gauge) * 100}%`, height: 8, backgroundColor: c.accent }} />
+            </View>
+            <Text variant="small" tone="muted">
+              {gauge.label ?? ''} · {Math.round(planGaugeFraction(gauge) * 100)}%
+            </Text>
+          </View>
+        </Section>
+      ) : null}
 
       {bars.data && (bars.data as { available?: boolean }).available ? (
         <Section title={t('Plan')}>
