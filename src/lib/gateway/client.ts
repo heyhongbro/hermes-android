@@ -1,6 +1,15 @@
 import { Platform } from 'react-native'
 
-import type { BackendGatewayEventMap, RpcMethod, RpcMethods, ServerRequestMap } from './contract.generated'
+import { APP_VERSION } from '@/lib/appVersion'
+
+import { clientCapabilities } from './capabilities'
+import type {
+  BackendGatewayEventMap,
+  ClientCapabilitiesResult,
+  RpcMethod,
+  RpcMethods,
+  ServerRequestMap,
+} from './contract.generated'
 
 export type RpcParams<M extends RpcMethod> = RpcMethods[M]['params']
 export type RpcResult<M extends RpcMethod> = RpcMethods[M]['result']
@@ -64,7 +73,7 @@ export class GatewayClient {
   state: ConnectionState = 'idle'
   ready: BackendGatewayEventMap['gateway.ready'] | null = null
   lastError: string | null = null
-  capabilities: { server_requests: string[]; declines_not_shown?: boolean } | null = null
+  capabilities: ClientCapabilitiesResult | null = null
 
   private ws: WebSocket | null = null
   private pending = new Map<string, Pending>()
@@ -361,6 +370,22 @@ export class GatewayClient {
     }
   }
 
+  /**
+   * `client.capabilities` naming this build, falling back to the pre-1.0 shape.
+   *
+   * Params are `extra="forbid"` on the backend, so anything older than 1.0 answers a validation
+   * error (4000 / -32602) to `client` and `desktop_local`. Retrying with only `server_requests`
+   * keeps approval cards arriving on those backends instead of losing the handshake entirely.
+   */
+  private async handshake(): Promise<ClientCapabilitiesResult> {
+    try {
+      return await this.request('client.capabilities', clientCapabilities(APP_VERSION), { timeoutMs: 15_000 })
+    } catch (e) {
+      if (!(e instanceof RpcError) || (e.code !== 4000 && e.code !== -32602)) throw e
+      return await this.request('client.capabilities', { server_requests: true }, { timeoutMs: 15_000 })
+    }
+  }
+
   private async onReady(payload: BackendGatewayEventMap['gateway.ready']) {
     this.ready = payload
     this.attempt = 0
@@ -372,13 +397,7 @@ export class GatewayClient {
     // Mark open before the handshake so request() can send it.
     this.setState('open')
     try {
-      this.capabilities = (await this.request(
-        'client.capabilities',
-        { server_requests: true },
-        {
-          timeoutMs: 15_000,
-        },
-      )) as never
+      this.capabilities = (await this.handshake()) as never
     } catch {
       // Older backends lack the method; server requests then go unanswered.
     }

@@ -33,3 +33,18 @@ export const stateTone = (s: string) =>
       : s === 'fatal' || s === 'startup_failed'
         ? 'danger'
         : 'warn'
+
+/** One catalog platform this profile can add (`/api/messaging/platforms` `available`). */
+export interface CatalogPlatform {
+  name: string
+  title: string
+  /** `official` / `verified` / `labs`, as the catalog tiers them. */
+  badge: string
+  summary: string
+  disclosure: string
+  /** A `BLOCKED_SENTENCES` key; empty when a pick can install it. */
+  blocked: string
+  blocked_reason: string
+  /** The one shell command that installs it into this home either way. */
+  install_command: string
+}

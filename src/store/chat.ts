@@ -10,6 +10,7 @@ import {
   type Part,
   type PendingAttachment,
   type Subagent,
+  textOf,
   type Todo,
   type ToolPart,
 } from '@/lib/chat/types'
@@ -21,8 +22,10 @@ import type {
   SlashExecResult,
   Usage,
 } from '@/lib/gateway/contract.generated'
+import { phoneAnswer } from '@/lib/gateway/declines'
 import { hermes, useRuntime } from '@/lib/hermes'
 import { changeSignals, queryClient } from '@/lib/query'
+import { mergeUsage } from '@/lib/usageWindow'
 
 const COLS = 60
 const SOURCE = 'android'
@@ -326,6 +329,28 @@ export function handleEvent(event: AnyGatewayEvent) {
       })
       return
     }
+    case 'tool.progress': {
+      // 1.0.0: a long tool reports how far it got; keep it on the running card, not in the status line.
+      const p = event.payload
+      const mid = findToolMessage(get().sessions[rid], p.tool_id)
+      if (!mid) return
+      update(rid, (s) => ({
+        messages: patchMessage(s, mid, (m) =>
+          upsertTool(m, p.tool_id, (old) =>
+            old
+              ? {
+                  ...old,
+                  progress: p.progress,
+                  progressTotal: p.total ?? null,
+                  progressPercent: p.percent ?? null,
+                  progressText: p.message ?? null,
+                }
+              : { kind: 'tool', id: p.tool_id, name: p.name, status: 'running', startedAt: Date.now() },
+          ),
+        ),
+      }))
+      return
+    }
     case 'tool.complete': {
       const p = event.payload
       flushSession(rid)
@@ -393,11 +418,15 @@ export function handleEvent(event: AnyGatewayEvent) {
                 parts = [...parts.filter((x) => x.kind !== 'text'), { kind: 'text', text: finalText }]
               }
               if (p.reasoning && !parts.some((x) => x.kind === 'reasoning')) parts = [{ kind: 'reasoning', text: p.reasoning }, ...parts]
-              if (p.status && p.status !== 'complete') {
+              if (p.status && p.status !== 'complete' && p.paused !== true) {
                 parts = parts.map((x) => (x.kind === 'tool' && x.status === 'running' ? { ...x, status: 'error' as const } : x))
               }
-              const error =
-                p.status === 'error'
+              // 1.0.0: an interrupted turn its interrupter continues itself comes back as
+              // `status: "interrupted", paused: true` — not a failure, so no error row and no red tools.
+              const paused = p.paused === true
+              const error = paused
+                ? null
+                : p.status === 'error'
                   ? p.error || p.failure_reason || t('The turn failed.')
                   : p.status === 'interrupted'
                     ? t('Interrupted')
@@ -430,10 +459,13 @@ export function handleEvent(event: AnyGatewayEvent) {
                 return messages.map((m, i) => (i === real && m.rowId == null ? { ...m, rowId: userRow } : m))
               })()
             : messages
-        const warn = p.warning ? [systemMessage(p.warning, 'warn')] : []
+        const notes = [
+          ...(p.warning ? [systemMessage(p.warning, 'warn')] : []),
+          ...(p.paused === true ? [systemMessage(t('Paused — Hermes resumes this turn on its own.'), 'info', 'paused')] : []),
+        ]
         return {
           ...s,
-          messages: [...withRow, ...warn],
+          messages: [...withRow, ...notes],
           busy: false,
           streamingId: null,
           status: null,
@@ -457,7 +489,9 @@ export function handleEvent(event: AnyGatewayEvent) {
       return
     }
     case 'session.usage':
-      update(rid, () => ({ usage: event.payload.usage as Usage }))
+      // A tick that carries `calls` is a complete snapshot; mergeUsage drops a plan gauge or cache
+      // window it no longer reports instead of leaving yesterday's allowance on screen.
+      update(rid, (s) => ({ usage: mergeUsage(s.usage, event.payload.usage as Usage | null) }))
       return
     case 'session.info': {
       const info = event.payload as SessionLiveInfo
@@ -595,14 +629,28 @@ export function handleEvent(event: AnyGatewayEvent) {
       })
       return
     }
+    case 'agent.print': {
+      // 1.0.0: a local-viewer turn prints its own status lines (compaction, budget, subagent done).
+      // They are one-shot notices, so they belong in the transcript rather than the spinner.
+      const text = event.payload.text?.trim()
+      if (!text) return
+      const last = get().sessions[rid]?.messages.at(-1)
+      if (!last || last.role !== 'system' || textOf(last).trim() !== text) addSystemMessage(rid, text, 'info', 'hermes')
+      return
+    }
+    case 'plugin.card': {
+      // A plugin posted a card into the chat; its text is the whole payload the phone can render.
+      const p = event.payload
+      const text = p.text?.trim()
+      if (text) addSystemMessage(rid, text, 'info', p.plugin_id)
+      return
+    }
     default:
       return
   }
 }
 
 // ── server → client requests ──────────────────────────────────────────────
-
-const WINDOW_ONLY = new Set(['preview.act', 'preview.read', 'terminal.read', 'window.read', 'tour'])
 
 // ── answers given while offline ───────────────────────────────────────────
 // The card is dismissed at once and the answer waits here; a replayed request carrying the same
@@ -642,10 +690,11 @@ function takeQueuedAnswer(request: ServerRequest): { hit: boolean; result?: unkn
 
 export function handleServerRequest(request: ServerRequest) {
   const gw = hermes().gateway
-  if (WINDOW_ONLY.has(request.method)) {
-    // These drive Desktop panes the phone does not have.
-    if (gw.capabilities?.declines_not_shown) gw.respondError(request.id, 4404, 'not shown')
-    else gw.respond(request.id, { value: '' })
+  // Panes this phone has no surface for, and Hermes 1.0's computer/theme bridge (see declines.ts).
+  const declined = phoneAnswer(request.method, !!gw.capabilities?.declines_not_shown)
+  if (declined) {
+    if ('error' in declined) gw.respondError(request.id, declined.error.code, declined.error.message)
+    else gw.respond(request.id, declined.result)
     return
   }
   // Answered while the socket was down; the replay just needs the response, not the card.

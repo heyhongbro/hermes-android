@@ -4,6 +4,7 @@ import { View } from 'react-native'
 
 import { Badge, Button, Card, EmptyState, ErrorState, KeyValue, Loading, prompt, Screen, Section, Text, toastError } from '@/components/ui'
 import { useT } from '@/i18n'
+import { deferredLoopCommand } from '@/lib/chat/loops'
 import { dateTime } from '@/lib/format'
 import { useRpc } from '@/lib/hooks'
 import { rpc } from '@/lib/hermes'
@@ -208,7 +209,7 @@ export default function GoalsScreen() {
                 const interval = await prompt(t('Idle interval'), { placeholder: '30m', initial: '30m' })
                 if (!interval) return
                 const text = await prompt(t('Prompt to send'), { multiline: true })
-                if (text) await slash(`/heartbeat every ${interval} ${text}`)
+                if (text) await slash(deferredLoopCommand(interval, text))
               }}
               style={{ alignSelf: 'flex-start' }}
             />
