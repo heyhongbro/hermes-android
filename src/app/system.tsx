@@ -83,6 +83,9 @@ export default function SystemScreen() {
   )
   const checkpoints = useRest<{ sessions: unknown[]; total_bytes: number }>(['system', 'checkpoints'], '/api/ops/checkpoints')
   const battery = useRpc(['system', 'battery'], 'system.battery', {})
+  // Hermes 1.0.0: what the backend machine actually is (OS, arch, RAM, GPU class), as the backend
+  // sees itself — the same facts Desktop's setup uses. Read-only, machine-level (no profile).
+  const facts = useRpc(['system', 'machine'], 'machine.facts', {})
   const browser = useRpc(['system', 'browser'], 'browser.manage', { action: 'status' })
   const [browserOpen, setBrowserOpen] = useState(false)
   const browserState = browser.data
@@ -128,6 +131,14 @@ export default function SystemScreen() {
   }
 
   const s = stats.data
+  const f = facts.data
+  const m = f?.machine
+  const machineLine = m
+    ? [m.os_family ? `${m.os_family}${m.os_release ? ` ${m.os_release}` : ''}` : null, m.native_arch, f?.machine_kind]
+        .filter(Boolean)
+        .join(' · ')
+    : null
+  const accelerator = f?.nvidia_platform ?? (f?.has_nvidia_gpu ? t('NVIDIA GPU') : (m?.gpu_class ?? null))
   return (
     <Screen refreshing={stats.isRefetching} onRefresh={() => queryClient.invalidateQueries({ queryKey: ['system'] })}>
       <Stack.Screen options={{ title: t('System') }} />
@@ -147,6 +158,11 @@ export default function SystemScreen() {
           <KeyValue label={t('Memory')} value={`${bytes(s.memory.used)} / ${bytes(s.memory.total)} (${s.memory.percent}%)`} />
           <KeyValue label={t('Disk')} value={`${bytes(s.disk.used)} / ${bytes(s.disk.total)} (${s.disk.percent}%)`} />
           <KeyValue label="Python" value={s.python_version} />
+          {machineLine ? <KeyValue label={t('Machine')} value={machineLine} /> : null}
+          {facts.data?.machine?.ram_gb ? (
+            <KeyValue label={t('RAM the backend sees')} value={`${facts.data.machine.ram_gb} GB`} />
+          ) : null}
+          {accelerator ? <KeyValue label={t('Accelerator')} value={accelerator} /> : null}
           {s.uptime_seconds ? <KeyValue label={t('Uptime')} value={`${Math.round(s.uptime_seconds / 86400)}d`} /> : null}
           {battery.data?.available ? (
             <KeyValue label={t('Battery')} value={`${battery.data.percent ?? '?'}%${battery.data.plugged ? ` · ${t('charging')}` : ''}`} />

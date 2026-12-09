@@ -15,6 +15,20 @@
 - **平台插件安装入口 (Messaging Catalog Install)**：1.0.0 将飞书/Lark、微信、QQ Bot、钉钉、企业微信、元宝移出核心转为插件后，`GET /api/messaging/platforms` 会返回 `available` 目录项而非空凭据卡片。消息平台页新增「添加平台」区块，按 `blocked` / `blocked_reason` 置灰，可安装项直接调用 `POST /api/messaging/catalog/{name}/install` 并在成功后刷新平台与状态。
 - **一键通知进入转录 (Agent Print & Plugin Card)**：`agent.print`（压缩、预算、子代理完成等本地视图提示）与 `plugin.card`（插件投递到对话的卡片文本）此前被静默丢弃，现作为系统消息进入转录，并对连续重复文案去重。
 
+### Hermes Agent v1.0.0 功能对齐 (Parity)
+
+逐条对照见 [`docs/PARITY-1.0.0.md`](docs/PARITY-1.0.0.md)：1.0.0 新增的 23 个 RPC、6 个服务端请求、6 个事件
+全部标明「已接线 / 只读 / 不适用」，不适用项附契约层面理由。
+
+- **群聊成员编辑 (`groups.members.update`)**：房间成员可从 `groups.state` 读到的 `room.revision` 出发原地增删，并发改动由后端版本号拒绝，不会静默覆盖；无头像列表改用 `profiles.list` 补人。纯列表逻辑下沉到 `src/lib/rooms.ts` 并由 `tests/rooms.test.ts` 覆盖。
+- **房间简报 (`groups.context`)**：purpose / notes / routing（auto、everyone、lead）可在房间内编辑，当前简报显示在成员条下方。
+- **额度用尽后的续跑开关 (`billing.keep_going_on_credits`)**：套餐页新增开关，状态取自 `billing.state.keep_going_on_credits`，切换后回读而非本地猜测。
+- **定时任务收件箱 (`inbox.list` / `inbox.read`)**：1.0.0 把定时运行归档进 Inbox。任务页在支持该命名空间时显示收件箱（未读计数、预览、点击已读并打开会话）；后端不提供时区块不渲染，不构造占位数据。
+- **保险库 / 连接器重命名 (`vault.update`、`connectors.accounts.rename`)**：本地凭据可改名，已连接账号可设别名，均只改元数据。
+- **机器事实 (`machine.facts`)**：系统页显示后端机器的 OS、架构、RAM 与加速卡，明确标注为「后端那台机器」。
+
+**刻意未接**：`groups.continue/discard`（缺任务回执 UI）、`groups.attachment.*`（manifest 未定义）、`bot_delivery.list`、`subagent.roster`、`plugins.catalog.lookup`、`image.render`、`client.activity`、`client.hello`、`onboarding.*`、`shared_metrics.desktop_*`，理由逐条列在同名文档里。
+
 ### 体验优化 (Improvements)
 
 - **暂停轮次中性化 (Paused Turns)**：1.0.0 的 `message.complete` 增加 `paused`，表示「被打断但打断方会自行续跑」。此前这类轮次会被渲染成 `Interrupted` 错误、并把仍在运行的工具批量标红；现改为中性「已暂停」提示，保留工具原状态。

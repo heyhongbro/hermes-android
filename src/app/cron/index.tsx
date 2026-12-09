@@ -15,6 +15,7 @@ import {
   Loading,
   Row,
   Screen,
+  Section,
   Segmented,
   Sheet,
   Text,
@@ -25,8 +26,10 @@ import {
 import { useT } from '@/i18n'
 import { describeSchedule, jobOverdue, schedulerStalled } from '@/lib/cron'
 import { endReasonLabel, relativeTime } from '@/lib/format'
+import type { InboxItem } from '@/lib/gateway/contract.generated'
 import { useRest } from '@/lib/hooks'
-import { rest } from '@/lib/hermes'
+import { rest, rpc, useProfile } from '@/lib/hermes'
+import { openStored } from '@/store/chat'
 import { queryClient } from '@/lib/query'
 import { radius, space, useTheme } from '@/theme'
 
@@ -53,6 +56,25 @@ export default function CronScreen() {
   const [selected, setSelected] = useState<CronJob | null>(null)
   const [startingGw, setStartingGw] = useState(false)
   const stalled = schedulerStalled(jobs.data ?? [])
+  const profile = useProfile()
+  // Hermes 1.0.0 files a scheduled run into the profile's Inbox (`inbox.list`, a canonical method).
+  // A backend that does not serve it answers "method not found", the query stays empty and the
+  // section never renders — no fake data, no error card.
+  const inbox = useQuery({
+    queryKey: ['inbox', profile],
+    queryFn: async () =>
+      (await rpc().call('inbox.list', { profile, limit: 30 })) as { items: InboxItem[]; unread_count: number },
+    retry: false,
+    staleTime: 30_000,
+    enabled: tab === 'jobs',
+  })
+  const inboxItems = inbox.data?.items ?? []
+  async function openInboxItem(item: InboxItem) {
+    await rpc().call('inbox.read', { session_id: item.session_id, read: true, profile }).catch(() => {})
+    await queryClient.invalidateQueries({ queryKey: ['inbox'] })
+    await openStored(item.session_id).catch(toastError)
+    router.push('/(tabs)/chat')
+  }
   const refresh = () => queryClient.invalidateQueries({ queryKey: ['cron'] })
   const deliveryName = (id?: string | null) =>
     !id ? null : id === 'local' ? t('Saved on the backend') : ((targets.data?.targets ?? []).find((x) => x.id === id)?.name ?? id)
@@ -117,6 +139,21 @@ export default function CronScreen() {
               </Text>
               <Button size="sm" label={t('Start gateway')} loading={startingGw} onPress={startGateway} style={{ alignSelf: 'flex-start' }} />
             </Card>
+          ) : null}
+          {inboxItems.length ? (
+            <Section title={t('Inbox ({n})', { n: inbox.data?.unread_count ?? inboxItems.length })}>
+              {inboxItems.map((item, i) => (
+                <Row
+                  key={item.session_id}
+                  icon={History}
+                  title={item.job_name || t('Scheduled run')}
+                  subtitle={item.preview}
+                  value={item.unread ? t('New') : relativeTime(item.delivered_at)}
+                  onPress={() => void openInboxItem(item)}
+                  last={i === inboxItems.length - 1}
+                />
+              ))}
+            </Section>
           ) : null}
           {!jobs.isLoading && !jobs.data?.length ? (
             <EmptyState

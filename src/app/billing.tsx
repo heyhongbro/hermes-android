@@ -1,9 +1,24 @@
 import { Stack } from 'expo-router'
+import { useState } from 'react'
 import * as WebBrowser from 'expo-web-browser'
 import { CreditCard, ExternalLink, LogIn } from '@/components/icons'
 import { View } from 'react-native'
 
-import { Badge, Button, Card, EmptyState, ErrorState, KeyValue, Loading, Screen, Section, Text, toast } from '@/components/ui'
+import {
+  Badge,
+  Button,
+  Card,
+  EmptyState,
+  ErrorState,
+  KeyValue,
+  Loading,
+  Screen,
+  Section,
+  Text,
+  ToggleRow,
+  toast,
+  toastError,
+} from '@/components/ui'
 import { useT } from '@/i18n'
 import { useRpc } from '@/lib/hooks'
 import { rpc, useProfile } from '@/lib/hermes'
@@ -15,12 +30,29 @@ export default function BillingScreen() {
   const { c } = useTheme()
   const profile = useProfile()
   const billing = useRpc(['billing', profile], 'billing.state', { profile })
+  const b = billing.data
   const sub = useRpc(['subscription', profile], 'subscription.state', { profile })
   const bars = useRpc(['usage.bars'], 'usage.bars', {})
   const free = useRpc(['free_tier', profile], 'free_tier.status', { profile })
+  const [savingCredits, setSavingCredits] = useState(false)
+
+  // Hermes 1.0.0: what a turn does when the plan runs out — stop, or keep going on top-up credits.
+  const keepGoing = b?.keep_going_on_credits ?? null
+  const setKeepGoing = async (enabled: boolean) => {
+    setSavingCredits(true)
+    try {
+      const res = await rpc().request('billing.keep_going_on_credits', { profile, enabled })
+      if (res.ok === false) throw new Error(res.error || res.message || t('Could not change that setting.'))
+      await billing.refetch()
+      toast(enabled ? t('Turns will keep going on credits') : t('Turns stop when the plan runs out'), 'success')
+    } catch (e) {
+      toastError(e)
+    } finally {
+      setSavingCredits(false)
+    }
+  }
 
   if (billing.isLoading || sub.isLoading) return <Loading />
-  const b = billing.data
   const s = sub.data
   if (b && !b.logged_in) {
     return (
@@ -46,6 +78,11 @@ export default function BillingScreen() {
                 }}
                 style={{ alignSelf: 'flex-start' }}
               />
+            ) : null}
+            {free.data.nudge_due_in != null || free.data.connector_nudge_due_in != null ? (
+              <Text variant="caption" tone="faint">
+                {t('A free-tier offer is ready — claim it on the machine running Hermes.')}
+              </Text>
             ) : null}
           </Card>
         ) : null}
@@ -90,6 +127,16 @@ export default function BillingScreen() {
         ) : null}
         {s?.current?.cancel_at_period_end ? <Badge label={t('cancels at period end')} tone="warn" /> : null}
         {b?.free_tier_model ? <KeyValue label={t('Free model')} value={b.free_tier_model} /> : null}
+        {keepGoing !== null ? (
+          <ToggleRow
+            title={t('Keep going on credits')}
+            subtitle={t('When the plan runs out, turns continue on the top-up balance instead of stopping.')}
+            value={!!keepGoing}
+            disabled={savingCredits}
+            onChange={setKeepGoing}
+            last
+          />
+        ) : null}
       </Card>
       {s?.tiers?.length ? (
         <Section title={t('Plans')}>
