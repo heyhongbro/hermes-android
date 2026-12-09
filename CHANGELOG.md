@@ -1,5 +1,53 @@
 # 更新日志 (Changelog)
 
+## [v1.10.0] - 2026-12-10
+
+自 v1.9.0 起共计 1 个提交、25 个文件变更（+2848 / −279 行，其中 `contract.generated.ts` 重生成占主体）。
+
+---
+
+### 新增功能 (New Features)
+
+- **网关合约对齐 Hermes Agent v1.0.0 (Gateway Contract Sync)**：以官方 `v1.0.0`（`c53eb4ed`，2026-12-08）重新生成 `src/lib/gateway/contract.generated.ts`，RPC 方法 251 → 267、服务端请求 8 → 14、事件 74 → 77。同步移除已下线的 `browser.controller.*`（4 个方法与 2 个事件）、`layout.apply` 事件与 `onboarding.ensure_setup_profile` / `reset_setup_profile`、`profiles.remember_onboarding` 三个方法；这些仅存在于生成文件中，应用代码无调用点，故无运行时回归。
+- **客户端身份握手 (Client Identity Handshake)**：`client.capabilities` 由裸 `{server_requests:true}` 升级为 `clientCapabilities()` 构造的完整声明——`client:{name:"hermes-android",version,kind:"mobile"}` 与显式的 `desktop_local:false`，使后端能把本轮归因到具体客户端，且不会把手机误判为运行 Hermes 的本机 Desktop。由于后端 `Params` 为 `extra="forbid"`，代码对 4000 / -32602 做一次降级重试，只发 `{server_requests:true}`，保证 <1.0 后端上的审批卡片不因字段被拒而整段丢失。
+- **提示缓存倒计时与窗口套餐配额 (Prompt Cache & Plan Gauge)**：用量页消费 1.0.0 新增的 `usage.cache_warm_until`（epoch 秒）与 `usage.plan_gauge`，按后端 `prompt_cache_time_left` 同一口径渲染「剩余 4m / 1h 5m / <1m」，并在缓存仍热时以 20 秒节拍刷新；套餐额度以 `used_bp / 10000` 归一化成进度条。两者均只在该会话确实有窗口计划或已知缓存窗口时出现。
+- **工具实时进度 (Tool Progress)**：接入 `tool.progress` 事件，长耗时工具在折叠态显示百分比、展开态显示进度条与服务端 `message`，替代此前只能看到转圈的状态。
+- **平台插件安装入口 (Messaging Catalog Install)**：1.0.0 将飞书/Lark、微信、QQ Bot、钉钉、企业微信、元宝移出核心转为插件后，`GET /api/messaging/platforms` 会返回 `available` 目录项而非空凭据卡片。消息平台页新增「添加平台」区块，按 `blocked` / `blocked_reason` 置灰，可安装项直接调用 `POST /api/messaging/catalog/{name}/install` 并在成功后刷新平台与状态。
+- **一键通知进入转录 (Agent Print & Plugin Card)**：`agent.print`（压缩、预算、子代理完成等本地视图提示）与 `plugin.card`（插件投递到对话的卡片文本）此前被静默丢弃，现作为系统消息进入转录，并对连续重复文案去重。
+
+### Hermes Agent v1.0.0 功能对齐 (Parity)
+
+逐条对照见 [`docs/PARITY-1.0.0.md`](docs/PARITY-1.0.0.md)：1.0.0 新增的 23 个 RPC、6 个服务端请求、6 个事件
+全部标明「已接线 / 只读 / 不适用」，不适用项附契约层面理由。
+
+- **群聊成员编辑 (`groups.members.update`)**：房间成员可从 `groups.state` 读到的 `room.revision` 出发原地增删，并发改动由后端版本号拒绝，不会静默覆盖；无头像列表改用 `profiles.list` 补人。纯列表逻辑下沉到 `src/lib/rooms.ts` 并由 `tests/rooms.test.ts` 覆盖。
+- **房间简报 (`groups.context`)**：purpose / notes / routing（auto、everyone、lead）可在房间内编辑，当前简报显示在成员条下方。
+- **额度用尽后的续跑开关 (`billing.keep_going_on_credits`)**：套餐页新增开关，状态取自 `billing.state.keep_going_on_credits`，切换后回读而非本地猜测。
+- **定时任务收件箱 (`inbox.list` / `inbox.read`)**：1.0.0 把定时运行归档进 Inbox。任务页在支持该命名空间时显示收件箱（未读计数、预览、点击已读并打开会话）；后端不提供时区块不渲染，不构造占位数据。
+- **保险库 / 连接器重命名 (`vault.update`、`connectors.accounts.rename`)**：本地凭据可改名，已连接账号可设别名，均只改元数据。
+- **机器事实 (`machine.facts`)**：系统页显示后端机器的 OS、架构、RAM 与加速卡，明确标注为「后端那台机器」。
+
+**刻意未接**：`groups.continue/discard`（缺任务回执 UI）、`groups.attachment.*`（manifest 未定义）、`bot_delivery.list`、`subagent.roster`、`plugins.catalog.lookup`、`image.render`、`client.activity`、`client.hello`、`onboarding.*`、`shared_metrics.desktop_*`，理由逐条列在同名文档里。
+
+### 体验优化 (Improvements)
+
+- **暂停轮次中性化 (Paused Turns)**：1.0.0 的 `message.complete` 增加 `paused`，表示「被打断但打断方会自行续跑」。此前这类轮次会被渲染成 `Interrupted` 错误、并把仍在运行的工具批量标红；现改为中性「已暂停」提示，保留工具原状态。
+- **用量快照合并语义 (Usage Tick Merge)**：`session.usage` 由整体替换改为 `mergeUsage()`：携带 `calls` 的完整快照若不再上报 `plan_gauge` / `cache_warm_until`，即视为该配额或缓存窗口已失效并从展示中移除，避免切换套餐后仍显示上一份额度。
+- **列表事件驱动刷新 (Change Signals)**：新增 `skills.changed` / `groups.changed` 两个后端信号到查询失效映射，技能与房间列表在后端发生变化时即时刷新。
+
+### 缺陷修复 (Bug Fixes)
+
+- **「添加心跳」按钮在 1.0.0 上静默失效 (Retired `/heartbeat`)**：症状为点击后无任何心跳生成。根因为 1.0.0 将 `/heartbeat` 列入 `RETIRED_COMMANDS`（映射到 `loop … --later --forever`），退役命令只回一条改名提示、不执行任何逻辑。修复为经 `deferredLoopCommand()` 生成 `/loop <interval> <prompt> --later --forever`；重命名前保存的旧心跳行仍由 `heartbeat.*` 控制，界面保留。
+- **桌面专属请求导致 agent 空等 (Device / Theme Requests)**：`device.exec` 等请求只应由声明为「用户电脑」的连接应答。手机端此前未列入降级表，一旦收到就会挂成一张无人能填的卡片。现统一由 `declines.ts` 处理：`device.authorize` 回 `{denied:true}`，其余回 4404 `not shown`（后端已声明 `declines_not_shown`），agent 立即失败而非等到超时。
+- **过时合约导致的工具链漂移 (Stale Contract)**：`docs/PROTOCOL.md` 仍标注 2026-10-02 的 `0a374d16`，`npm run sync-contract` 与 CI 合约断言因此比对的是四个月前的字段集。文档已更新到 `v1.0.0` 并补充变更对照表。
+
+---
+
+### 线上入口 / 构建产物
+
+- Release 页面：`https://github.com/SenZh/hermes-android/releases`
+- 安装包：`hermes-android-v1.10.0.apk`（通用包，含 arm64 + 32 位）
+
 ## [v1.9.0] - 2026-10-27
 
 自 v1.8.1 起共计 61 个提交、32 个源码文件变更（+2724 / −121 行）。

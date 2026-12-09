@@ -151,6 +151,11 @@ export const ToolCard = memo(function ToolCard({ part, grouped }: { part: ToolPa
             </Text>
           ) : null}
         </View>
+        {part.status === 'running' && typeof part.progressPercent === 'number' ? (
+          <Text variant="caption" tone="muted">
+            {Math.round(part.progressPercent)}%
+          </Text>
+        ) : null}
         {part.duration ? (
           <Text variant="caption" tone="faint">
             {formatDuration(part.duration)}
@@ -208,9 +213,20 @@ export const ToolCard = memo(function ToolCard({ part, grouped }: { part: ToolPa
           ) : null}
           {part.diff ? <DiffView diff={part.diff} /> : null}
           {out ? <Block label={part.status === 'error' ? t('Error') : t('Output')} title={toolLabel(part.name)} text={out} /> : null}
+          {part.status === 'running' && typeof part.progressPercent === 'number' ? (
+            <View style={{ height: 4, borderRadius: 2, backgroundColor: c.surfaceAlt, overflow: 'hidden' }}>
+              <View
+                style={{
+                  width: `${Math.min(100, Math.max(0, part.progressPercent))}%`,
+                  height: 4,
+                  backgroundColor: c.accent,
+                }}
+              />
+            </View>
+          ) : null}
           {part.status === 'running' ? (
             <Text variant="caption" tone="muted">
-              {t('Running…')}
+              {part.progressText || t('Running…')}
             </Text>
           ) : null}
         </View>

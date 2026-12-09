@@ -55,9 +55,9 @@ Telegram, cron…): `GET /api/sessions`, `/api/sessions/search`, `PATCH`/`DELETE
 | Toolsets: enable, provider choice, keys, post-setup | `/api/tools/toolsets*` |
 | MCP servers: status, enable, test, OAuth, API keys, catalog, custom, reload | `mcp.*`, `reload.mcp`, `PUT /api/mcp/servers/{name}/enabled` |
 | Plugins: toggle, settings, update (capability consent), remove, install from catalog or Git, rescan | `plugins.manage`, `/api/dashboard/plugins/*` |
-| Connectors (Nous Portal) | `connectors.catalog/accounts/connect/operation.*` |
+| Connectors (Nous Portal) | `connectors.catalog/accounts/connect/operation.*`, `connectors.accounts.rename` |
 | Projects: create, activate, folders, primary, edit, archive, delete, recent chats | `projects.*` |
-| Credential vault: sources, lock/unlock, add/remove logins, cards, addresses | `vault.*` |
+| Credential vault: sources, lock/unlock, add/rename/remove logins, cards, addresses | `vault.*`, `vault.update` |
 | Pets | `pet.gallery/select/thumb/disable` |
 
 ## Automate tab
@@ -67,7 +67,7 @@ Telegram, cron…): `GET /api/sessions`, `/api/sessions/search`, `PATCH`/`DELETE
 | Cron jobs: create, edit, pause/resume, run now, delete, run history (opens the run as a chat), delivery targets, skills, model, script-only | `/api/cron/jobs*`, `/api/cron/delivery-targets` |
 | Automation blueprints | `/api/cron/blueprints*` |
 | Kanban: boards, columns, create, move, assign, comment, dispatch, reclaim, archive, delete | `/api/plugins/kanban/*` |
-| Group rooms with several profiles | `groups.list/create/state/log/send/stop/disband` |
+| Group rooms with several profiles, editable roster and a shared brief | `groups.list/create/state/log/send/stop/disband`, `groups.members.update`, `groups.context` |
 | Background agents | `agents.list`, `delegation.status`, `session.active_list`, kanban workers |
 | Messaging platforms: gateway start/stop/restart, credentials, test, Telegram bot wizard, WhatsApp linking | `/api/gateway/*`, `/api/messaging/*` |
 | Pairing approvals | `/api/pairing*` |
@@ -85,7 +85,7 @@ Telegram, cron…): `GET /api/sessions`, `/api/sessions/search`, `PATCH`/`DELETE
 | System: stats, battery, updates, doctor, security audit, prompt size, config migration, dump, debug report, backups, curator, checkpoints, session cleanup, hooks, reload .env, provider check, CDP browser | `/api/system/stats`, `/api/hermes/update*`, `/api/ops/*`, `/api/actions/*`, `/api/curator*`, `reload.env`, `setup.*`, `browser.manage`, `system.battery` |
 | Hermes CLI console | `cli.exec` |
 | Bot screen (computer-use desktop) | `display.status/start/stop/install/thumbnail` |
-| Plan, credits and free tier | `billing.state`, `subscription.state`, `usage.bars`, `free_tier.*` |
+| Plan, credits and free tier | `billing.state`, `subscription.state`, `usage.bars`, `billing.keep_going_on_credits`, `free_tier.*` |
 | Plan limits per signed-in provider | `model.options` (signed-in providers), then `cli.exec` → `hermes usage --provider <slug> --json` |
 
 ## Not exposed, and why
@@ -93,6 +93,8 @@ Telegram, cron…): `GET /api/sessions`, `/api/sessions/search`, `PATCH`/`DELETE
 - **Desktop window bridges** (`preview.*`, `terminal.read`, `window.read`, `tour`, `layout.apply`, `pane.reveal`): they drive panes the phone does not have, so the app declines them and the agent falls back.
 - **Interactive bot-screen control** (`display.observe`, `display.lease.*`): needs a VNC (RFB) client; the app shows a live thumbnail instead.
 - **Wake word** (`wake.*`) and backend-microphone voice mode (`voice.record`, `voice.toggle`): need continuous audio streaming; the app records and transcribes per message instead.
-- **Desktop plumbing**: `shared_metrics.*`, `bot_relay.*`, `browser.controller.*`, room replication (`groups.peer.*`, `groups.replicate/promote/demote`), `onboarding.*`, `i18n.*`, `terminal.resize`, `clipboard.paste`, `paste.collapse`, `input.detect_drop`.
+- **Desktop plumbing**: `shared_metrics.*` (including 1.0.0's `desktop_long_frames` / `desktop_connections`), `bot_relay.*`, room replication (`groups.peer.*`, `groups.replicate/promote/demote`), `onboarding.*` (1.0.0's `onboarding.start/skip/set_run/state`), `i18n.*`, `terminal.resize`, `clipboard.paste`, `paste.collapse`, `input.detect_drop`, `client.activity`.
+- **The computer bridge** (`device.authorize` / `device.exec` / `device.cancel` / `device.release`) and the desktop theme preview (`theme.apply`, `theme.pick`): they act on the machine running Hermes Desktop under a grant only that Desktop can mint. The phone answers `device.authorize` with a denial and declines the rest as `not shown`, so the agent fails fast instead of waiting out its timeout.
+- **1.0.0 additions with no phone surface yet**: `free_tier.claim_nudge` (claiming is a one-shot desktop affordance — the phone shows the offer as ready but does not consume it), `vault.preview.fill` (in-app browser autofill), `plugins.catalog.lookup` (deep-link resolver only), `groups.attachment.*` (the attachment manifest is not defined in the contract), `groups.continue` / `groups.discard` (need a task-receipt UI), `subagent.roster` (duplicates `agents.list`), `bot_delivery.list` (Bot Chat strip), `image.render` (terminal inline images), `client.hello` (folded handshake; the old path still works). Each row and its reason is in [PARITY-1.0.0.md](PARITY-1.0.0.md).
 - **Purchases** (`billing.charge`, `subscription.upgrade/change`): handled on Nous Portal, which the plan screen links to.
 - **Pet generation** (`pet.generate/hatch`): image-model pipeline aimed at the desktop pet editor.

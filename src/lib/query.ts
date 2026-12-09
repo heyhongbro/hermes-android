@@ -47,4 +47,7 @@ export const changeSignals: Record<string, string[][]> = {
   'pairing.changed': [['pairing']],
   'skin.changed': [['skin']],
   'pet.changed': [['pets']],
+  // 1.0.0 adds these three; skills and group rooms now change outside the screen that opened them.
+  'skills.changed': [['skills']],
+  'groups.changed': [['groups']],
 }

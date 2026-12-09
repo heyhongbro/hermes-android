@@ -14,7 +14,7 @@ The typed wire contract in `src/lib/gateway/contract.generated.ts` is copied ver
 `apps/shared/src/gateway-contract.generated.ts` in hermes-agent (MIT). Regenerate it from a
 newer checkout with `npm run sync-contract`.
 
-Everything below was checked against hermes-agent `0a374d16` (2026-10-02).
+Everything below was checked against hermes-agent `v1.0.0` (`c53eb4ed`, 2026-12-08).
 
 ## Starting a backend the phone can reach
 
@@ -75,6 +75,30 @@ The app logs in with the native PKCE flow (RFC 8252) and then uses bearer tokens
 
 `GET /api/health` (public) tells the two modes apart: `{"ok":true,"auth_required":bool,...}`.
 `GET /api/auth/providers` lists the login providers in password mode.
+
+## What Hermes Agent 1.0.0 changed for this client
+
+The contract file was regenerated from `v1.0.0`: 267 RPC methods (was 251), 14 server→client
+requests (was 8) and 77 events (was 74). What matters on a phone:
+
+| Change | Effect here |
+|---|---|
+| `browser.controller.*` methods and events, `layout.apply` | gone from the contract; nothing on the phone called them |
+| `onboarding.ensure_setup_profile` / `reset_setup_profile`, `profiles.remember_onboarding` | replaced by `onboarding.start/skip/set_run/state`; the app has no onboarding flow |
+| `client.capabilities` takes `client` and `desktop_local` | the app now names itself (`hermes-android`, version, kind `mobile`) and declares `desktop_local: false`. Params are `extra="forbid"`, so a pre-1.0 backend answers 4000 and the client retries with `{server_requests: true}` |
+| `device.authorize/cancel/exec/release`, `theme.apply/pick` server requests | accepted only by the client that registered as the user's computer (or the desktop renderer). The phone answers `device.authorize` with `{denied: true}` and declines the rest with 4404 `not shown`, so the agent is never left waiting |
+| `message.complete.paused` | an interrupted turn its interrupter continues itself; the app shows a neutral "Paused" note instead of an error |
+| `usage.cache_warm_until`, `usage.plan_gauge` | prompt-cache countdown and window-plan allowance on Usage & context |
+| `tool.progress` | live percentage and message on the running tool card |
+| `agent.print`, `plugin.card` | one-shot notices added to the transcript |
+| `skills.changed`, `groups.changed`, `onboarding.ended` | skills / rooms lists refetch |
+| `/heartbeat` retired → `/loop <interval> <prompt> --later --forever` | the heartbeat button now sends `/loop`; heartbeats saved before the rename keep their `heartbeat.*` controls |
+| Feishu/Lark, Weixin, QQ Bot, DingTalk, WeCom, Yuanbao moved to plugins | `GET /api/messaging/platforms` returns an `available` catalog list; the app installs one with `POST /api/messaging/catalog/{name}/install` |
+| `X-Webhook-Signature` rejected, `X-Webhook-Signature-V2` + `X-Webhook-Timestamp` required | sender-side only; the app just stores endpoints and shows the secret |
+
+`dashboard.sessions` also defaults to `gateway` in 1.0.0, so `hermes serve` chats now live in the
+profile's gateway. The session ids the app already uses (`session_id` for RPC, `stored_session_id`
+for REST) are unchanged; `session.events.since` replay still works the same way.
 
 ## WebSocket framing
 

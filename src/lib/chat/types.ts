@@ -13,6 +13,11 @@ export interface ToolPart {
   duration?: number | null
   diff?: string | null
   startedAt?: number
+  /** `tool.progress` (Hermes 1.0.0): how far a long-running tool has got, when it reports it. */
+  progress?: number | null
+  progressTotal?: number | null
+  progressPercent?: number | null
+  progressText?: string | null
 }
 
 export type Part = { kind: 'text'; text: string } | { kind: 'reasoning'; text: string } | ToolPart

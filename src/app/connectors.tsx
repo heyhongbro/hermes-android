@@ -3,7 +3,21 @@ import * as WebBrowser from 'expo-web-browser'
 import { Link2, Trash2 } from '@/components/icons'
 import { useState } from 'react'
 
-import { Badge, Button, confirm, EmptyState, ErrorState, Loading, Row, Screen, Section, Text, toast, toastError } from '@/components/ui'
+import {
+  Badge,
+  Button,
+  confirm,
+  EmptyState,
+  ErrorState,
+  Loading,
+  prompt,
+  Row,
+  Screen,
+  Section,
+  Text,
+  toast,
+  toastError,
+} from '@/components/ui'
 import { useT } from '@/i18n'
 import { useRpc } from '@/lib/hooks'
 import { rpc, useProfile } from '@/lib/hermes'
@@ -67,6 +81,20 @@ export default function ConnectorsScreen() {
               icon={Link2}
               title={a.alias || a.label}
               subtitle={a.connector}
+              onPress={async () => {
+                const alias = await prompt(t('Name this account'), { initial: a.alias || a.label, confirmLabel: t('Save') })
+                if (!alias?.trim() || alias.trim() === (a.alias || '')) return
+                try {
+                  await rpc().request('connectors.accounts.rename', {
+                    connection_id: a.connection_id,
+                    alias: alias.trim(),
+                    profile,
+                  })
+                  await refresh()
+                } catch (e) {
+                  toastError(e)
+                }
+              }}
               right={
                 <Button
                   size="sm"

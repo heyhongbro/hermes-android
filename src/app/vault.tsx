@@ -1,5 +1,5 @@
 import { Stack } from 'expo-router'
-import { CreditCard, Home, KeyRound, Lock, Plus, ShieldCheck, Trash2, Unlock } from '@/components/icons'
+import { CreditCard, Home, KeyRound, Lock, Pencil, Plus, ShieldCheck, Trash2, Unlock } from '@/components/icons'
 import { useState } from 'react'
 import { View } from 'react-native'
 
@@ -121,15 +121,30 @@ export default function VaultScreen() {
             subtitle={[it.origin, it.identifier, it.backend !== 'local' ? it.backend : null].filter(Boolean).join(' · ')}
             right={
               it.backend === 'local' ? (
-                <IconButton
-                  icon={Trash2}
-                  label={t('Remove {name}', { name: it.label })}
-                  size={18}
-                  onPress={async () => {
-                    if (await confirm(t('Remove {name}?', { name: it.label }), undefined, { destructive: true, confirmLabel: t('Remove') }))
-                      await act(() => rpc().request('vault.remove', { id: it.id, profile }), t('Removed'))()
-                  }}
-                />
+                <View style={{ flexDirection: 'row' }}>
+                  <IconButton
+                    icon={Pencil}
+                    label={t('Edit {name}', { name: it.label })}
+                    size={18}
+                    onPress={async () => {
+                      const label = await prompt(t('Name'), { initial: it.label, confirmLabel: t('Save') })
+                      if (!label?.trim() || label.trim() === it.label) return
+                      await act(
+                        () => rpc().request('vault.update', { id: it.id, label: label.trim(), profile }),
+                        t('Saved'),
+                      )()
+                    }}
+                  />
+                  <IconButton
+                    icon={Trash2}
+                    label={t('Remove {name}', { name: it.label })}
+                    size={18}
+                    onPress={async () => {
+                      if (await confirm(t('Remove {name}?', { name: it.label }), undefined, { destructive: true, confirmLabel: t('Remove') }))
+                        await act(() => rpc().request('vault.remove', { id: it.id, profile }), t('Removed'))()
+                    }}
+                  />
+                </View>
               ) : undefined
             }
             last={i === all.length - 1}
